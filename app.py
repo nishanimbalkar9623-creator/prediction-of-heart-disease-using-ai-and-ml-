@@ -3,13 +3,19 @@ import numpy as np
 import pickle
 from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
+import os
 
 app = Flask(__name__)
 CORS(app)
-app.secret_key = "secret123"   # for session
 
-# ✅ Load ML model
-model = pickle.load(open('model.pkl', 'rb'))
+# ✅ Secret key (better from env for deployment)
+app.secret_key = os.environ.get("SECRET_KEY", "secret123")
+
+# ✅ Load ML model safely
+try:
+    model = pickle.load(open('PROJECTMODEL.pkl', 'rb'))
+except Exception as e:
+    print("Model loading error:", e)
 
 # ✅ User database (hashed)
 users = {
@@ -39,8 +45,8 @@ def login():
             return jsonify({"status": "fail", "message": "User not found"}), 404
 
         if check_password_hash(users[email], password):
-            session['user'] = email   # ✅ store login session
-            return jsonify({"status": "success", "message": "Login successful"}), 200
+            session['user'] = email
+            return jsonify({"status": "success", "message": "Login successful"})
         else:
             return jsonify({"status": "fail", "message": "Wrong password"}), 401
 
@@ -48,18 +54,17 @@ def login():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
-# 🔐 LOGOUT (optional)
+# 🔐 LOGOUT
 @app.route('/logout')
 def logout():
     session.pop('user', None)
     return jsonify({"message": "Logged out"})
 
 
-# 🔵 PREDICT API (ONLY AFTER LOGIN)
+# 🔵 PREDICT API
 @app.route('/predict', methods=['POST'])
 def predict():
     try:
-        # ✅ Check if user logged in
         if 'user' not in session:
             return jsonify({
                 "status": "error",
@@ -68,7 +73,9 @@ def predict():
 
         data = request.get_json()
 
-        # ✅ Prepare input
+        if not data:
+            return jsonify({"status": "error", "message": "No input data"}), 400
+
         input_data = np.array([
             data['age'],
             data['sex'],
@@ -85,7 +92,6 @@ def predict():
             data['thal']
         ]).reshape(1, -1)
 
-        # ✅ Prediction
         prediction = model.predict(input_data)[0]
 
         return jsonify({
@@ -100,6 +106,6 @@ def predict():
         }), 500
 
 
-# 🚀 Run app
+# 🚀 Required for local only (Render uses Gunicorn)
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(host="0.0.0.0", port=5000)
